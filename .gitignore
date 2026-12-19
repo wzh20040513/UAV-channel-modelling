@@ -4,6 +4,5 @@ __pycache__/
 .env
 users.db
 *.pyc
-
 # AFDM 仿真输出图（运行时自动重建）
-AFDM_Pilot_Estimation/results/
+
