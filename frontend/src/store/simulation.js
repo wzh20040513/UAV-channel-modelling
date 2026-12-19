@@ -17,7 +17,34 @@ export const useSimulationStore = defineStore('simulation', () => {
   })
 
   const antennaList = ref([
-    { name: 'UAV_Tx_Array', elements_row: 4, elements_col: 4, spacing_row: 0.5, spacing_col: 0.5 }
+    {
+      name: 'UAV_Tx_Array',
+      role: 'Tx',
+      type: 'UPA',
+      elements_row: 4,
+      elements_col: 4,
+      spacing_row: 0.5,
+      spacing_col: 0.5,
+      polarization: 'vertical',
+      pattern_file: '',
+      rot_x: 0,
+      rot_y: 0,
+      rot_z: 45,
+    },
+    {
+      name: 'UAV_Rx_Array',
+      role: 'Rx',
+      type: 'ULA',
+      elements_row: 1,
+      elements_col: 2,
+      spacing_row: 0.5,
+      spacing_col: 0.5,
+      polarization: 'vertical',
+      pattern_file: '',
+      rot_x: 0,
+      rot_y: 0,
+      rot_z: 30,
+    },
   ])
 
   const globalTrack = ref({ duration: 10, sampling_rate: 1000 })

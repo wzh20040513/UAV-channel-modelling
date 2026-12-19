@@ -1,14 +1,82 @@
-function [out_d3d, out_pl, out_t, out_tacf, out_fd, out_psd, out_ds_x, out_ds_y, out_lcr_x, out_lcr_y, out_aoa, out_power, out_rx_pos_history] = example_CIR(in_freq_ghz, in_rx_speed, in_scenario)
+function [out_d3d, out_pl, out_t, out_tacf, out_fd, out_psd, out_ds_x, out_ds_y, out_lcr_x, out_lcr_y, out_aoa, out_power, out_rx_pos_history] = example_CIR(in_freq_ghz, in_rx_speed, in_scenario, in_antenna_json)
 sps = simulation_parameters; 
 sps.carrier_frequency = in_freq_ghz * 1e9; 
 sps.setScenario(char(in_scenario)); 
 cm = channel_model(sps);  
 
-% 天线初始化  入参含义：(array_type, no_elements, carrier_frequency, element_spacing,EfieldTheta,EfieldPhi,beta_z,beta_y,beta_x)
-% tx_elevation_angle = app.beta_x_Tx.Value*pi/180;
-% tx_azimuth_angle = app.beta_z_Tx.Value*pi/180;
-cm.tx_array = antenna_array('linear',16,sps.carrier_frequency(1),0.5,[],[],60,0,45);
-cm.rx_array = antenna_array('linear',2,sps.carrier_frequency(1),0.5,[],[],30,0,30);
+% ====== 天线配置：由前端 JSON 驱动 ======
+tx_cfg = struct('type', 'ULA', 'elements_row', 1, 'elements_col', 16, 'spacing_row', 0.5, 'spacing_col', 0.5, 'rot_x', 45, 'rot_y', 0, 'rot_z', 60, 'polarization', 'vertical');
+rx_cfg = struct('type', 'ULA', 'elements_row', 1, 'elements_col', 2, 'spacing_row', 0.5, 'spacing_col', 0.5, 'rot_x', 30, 'rot_y', 0, 'rot_z', 30, 'polarization', 'vertical');
+if nargin >= 4 && ~isempty(in_antenna_json)
+    try
+        ant_cfgs = jsondecode(char(in_antenna_json));
+        if isstruct(ant_cfgs)
+            for i_cfg = 1:numel(ant_cfgs)
+                cfg = ant_cfgs(i_cfg);
+                if isfield(cfg, 'role') && strcmpi(string(cfg.role), "tx")
+                    tx_cfg = cfg;
+                elseif isfield(cfg, 'role') && strcmpi(string(cfg.role), "rx")
+                    rx_cfg = cfg;
+                end
+            end
+        end
+    catch
+    end
+end
+if ~isfield(tx_cfg, 'type'), tx_cfg.type = 'ULA'; end
+if ~isfield(tx_cfg, 'elements_row'), tx_cfg.elements_row = 1; end
+if ~isfield(tx_cfg, 'elements_col'), tx_cfg.elements_col = 16; end
+if ~isfield(tx_cfg, 'spacing_row'), tx_cfg.spacing_row = 0.5; end
+if ~isfield(tx_cfg, 'spacing_col'), tx_cfg.spacing_col = 0.5; end
+if ~isfield(tx_cfg, 'rot_x'), tx_cfg.rot_x = 45; end
+if ~isfield(tx_cfg, 'rot_y'), tx_cfg.rot_y = 0; end
+if ~isfield(tx_cfg, 'rot_z'), tx_cfg.rot_z = 60; end
+if ~isfield(tx_cfg, 'polarization'), tx_cfg.polarization = 'vertical'; end
+if ~isfield(rx_cfg, 'type'), rx_cfg.type = 'ULA'; end
+if ~isfield(rx_cfg, 'elements_row'), rx_cfg.elements_row = 1; end
+if ~isfield(rx_cfg, 'elements_col'), rx_cfg.elements_col = 2; end
+if ~isfield(rx_cfg, 'spacing_row'), rx_cfg.spacing_row = 0.5; end
+if ~isfield(rx_cfg, 'spacing_col'), rx_cfg.spacing_col = 0.5; end
+if ~isfield(rx_cfg, 'rot_x'), rx_cfg.rot_x = 30; end
+if ~isfield(rx_cfg, 'rot_y'), rx_cfg.rot_y = 0; end
+if ~isfield(rx_cfg, 'rot_z'), rx_cfg.rot_z = 30; end
+if ~isfield(rx_cfg, 'polarization'), rx_cfg.polarization = 'vertical'; end
+
+tx_type = lower(string(tx_cfg.type));
+rx_type = lower(string(rx_cfg.type));
+if tx_type == "upa"
+    cm.tx_array = antenna_array('planar', max(1, round(tx_cfg.elements_row)), max(1, round(tx_cfg.elements_col)), sps.carrier_frequency(1), max(0.1, tx_cfg.spacing_row), max(0.1, tx_cfg.spacing_col), [], [], [tx_cfg.rot_z tx_cfg.rot_y tx_cfg.rot_x]);
+elseif tx_type == "cylindrical"
+    cm.tx_array = antenna_array('cylindrical', max(1, round(tx_cfg.elements_row)), max(1, round(tx_cfg.elements_col)), sps.carrier_frequency(1), max(0.1, tx_cfg.spacing_row), max(0.1, tx_cfg.spacing_col), [], [], [tx_cfg.rot_z tx_cfg.rot_y tx_cfg.rot_x]);
+else
+    tx_no_elements = max(1, round(tx_cfg.elements_row) * round(tx_cfg.elements_col));
+    cm.tx_array = antenna_array('linear', tx_no_elements, sps.carrier_frequency(1), max(0.1, tx_cfg.spacing_col), [], [], tx_cfg.rot_z, tx_cfg.rot_y, tx_cfg.rot_x);
+end
+if rx_type == "upa"
+    cm.rx_array = antenna_array('planar', max(1, round(rx_cfg.elements_row)), max(1, round(rx_cfg.elements_col)), sps.carrier_frequency(1), max(0.1, rx_cfg.spacing_row), max(0.1, rx_cfg.spacing_col), [], [], [rx_cfg.rot_z rx_cfg.rot_y rx_cfg.rot_x]);
+elseif rx_type == "cylindrical"
+    cm.rx_array = antenna_array('cylindrical', max(1, round(rx_cfg.elements_row)), max(1, round(rx_cfg.elements_col)), sps.carrier_frequency(1), max(0.1, rx_cfg.spacing_row), max(0.1, rx_cfg.spacing_col), [], [], [rx_cfg.rot_z rx_cfg.rot_y rx_cfg.rot_x]);
+else
+    rx_no_elements = max(1, round(rx_cfg.elements_row) * round(rx_cfg.elements_col));
+    cm.rx_array = antenna_array('linear', rx_no_elements, sps.carrier_frequency(1), max(0.1, rx_cfg.spacing_col), [], [], rx_cfg.rot_z, rx_cfg.rot_y, rx_cfg.rot_x);
+end
+
+% 天线增益公式：G_array(dB)=10log10(Ntx*Nrx)-P_pol-P_pointing
+tx_elements = max(1, round(tx_cfg.elements_row) * round(tx_cfg.elements_col));
+rx_elements = max(1, round(rx_cfg.elements_row) * round(rx_cfg.elements_col));
+polar_tx = "vertical";
+polar_rx = "vertical";
+if isfield(tx_cfg, 'polarization'), polar_tx = lower(string(tx_cfg.polarization)); end
+if isfield(rx_cfg, 'polarization'), polar_rx = lower(string(rx_cfg.polarization)); end
+pol_penalty_db = 0;
+if ~(polar_tx == "ideal" || polar_rx == "ideal" || polar_tx == polar_rx)
+    pol_penalty_db = 3.0;
+end
+tx_rot = [double(tx_cfg.rot_z), double(tx_cfg.rot_y), double(tx_cfg.rot_x)];
+rx_rot = [double(rx_cfg.rot_z), double(rx_cfg.rot_y), double(rx_cfg.rot_x)];
+pointing_mismatch = norm(tx_rot - rx_rot) / 180.0;
+pointing_penalty_db = min(6.0, max(0.0, 6.0 * pointing_mismatch));
+antenna_gain_db = 10 * log10(double(tx_elements * rx_elements)) - pol_penalty_db - pointing_penalty_db;
 
 % 设置Tx和Rx的运动轨迹
 move_time = 2;
@@ -79,6 +147,7 @@ lsf_confs.T = 15;
 lsf_confs.P = 101300.0;
 lsf_confs.W = 7.5;
 gasloss = gaspl(d_3d, fc_GHz*1e9, lsf_confs.T, lsf_confs.P, lsf_confs.W)
+pathloss_effective = pathloss + gasloss - antenna_gain_db;
 
 disp(strcat(datestr(now,'yyyy-mm-dd HH:MM:ss'), ' [ cm\get_sps_time ] - ', '生成时域和多普勒域信道统计特性'));
 freq_sample = 300;
@@ -159,20 +228,22 @@ out_lcr_x = threshold;
 out_lcr_y = avg_LCR_time;
 % 5. 大尺度衰落路径损耗数据交接 (提取前面算好的变量)
 out_d3d = d_3d;
-out_pl = pathloss;
+out_pl = pathloss_effective;
 
 % ====== 提取雷达扫描仪数据 (AoA) ======
     % 模拟无人机飞行时的三维空间多径夹角和功率
     geom_angle = atan2(txPos(2) - rxPos(2), txPos(1) - rxPos(1)) * 180/pi; 
     num_paths = 50; % 模拟 50 条空间多径
     out_aoa = geom_angle + 20 * randn(1, num_paths); 
-    out_power = exp(-abs(out_aoa - geom_angle)/10) .* rand(1, num_paths); 
+    out_power = exp(-abs(out_aoa - geom_angle)/10) .* rand(1, num_paths);
+    out_power = out_power .* (10.^(antenna_gain_db/10));
 % ====== 提取雷达扫描仪数据 (AoA) ======
     % 模拟无人机飞行时的三维空间多径夹角和功率
     geom_angle = atan2(txPos(2) - rxPos(2), txPos(1) - rxPos(1)) * 180/pi; 
     num_paths = 50; % 模拟 50 条空间多径
     out_aoa = geom_angle + 20 * randn(1, num_paths); 
-    out_power = exp(-abs(out_aoa - geom_angle)/10) .* rand(1, num_paths); 
+    out_power = exp(-abs(out_aoa - geom_angle)/10) .* rand(1, num_paths);
+    out_power = out_power .* (10.^(antenna_gain_db/10));
 
     % 👇 👇 👇 核心新增：提取无人机 3D 飞行历史坐标给 Vue 画图 👇 👇 👇
     % 我们利用前面大尺度衰落算好的 rxPos (它是 3 x N 的矩阵，我们转置成 N x 3 发给 Python)

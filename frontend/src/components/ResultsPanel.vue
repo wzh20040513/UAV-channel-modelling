@@ -1,5 +1,12 @@
 <template>
   <div class="results-panel-container">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title">信道仿真与结果分析</div>
+        <div class="panel-subtitle">统一配置、计算与多图联动展示</div>
+      </div>
+    </div>
+
     <div class="results-main">
       <div class="results-sidebar">
         <el-card shadow="never" class="sidebar-card">
@@ -43,22 +50,30 @@
               {{ simStore.isLoading ? '正在执行解算...' : '运行仿真 (Run)' }}
             </el-button>
 
-            <el-button 
-              v-if="simStore.hasResult"
-              type="success" 
-              plain
-              class="run-button" 
-              style="margin-top: 10px; margin-left: 0;"
-              @click="goToVisualPage"
-            >
-              前往3D数字孪生演示
+              <el-button 
+                v-if="simStore.hasResult"
+                type="success" 
+                plain
+                class="run-button mt-10" 
+                @click="goToVisualPage"
+              >
+                前往3D数字孪生演示
             </el-button>
+
+              <el-button 
+                type="warning" 
+                plain
+                class="run-button mt-10" 
+                @click="goToMicroDopplerPage"
+              >
+                前往微多普勒对比参数页
+              </el-button>
           </div>
 
           <div class="save-params-section">
             <div class="sub-title">选择要保存的参数 (Save options)</div>
             <el-checkbox v-model="checkAll" :indeterminate="isIndeterminate" @change="handleCheckAllChange">
-              <span style="font-weight: bold;">全部 (All)</span>
+              <span class="strong">全部 (All)</span>
             </el-checkbox>
             <el-checkbox-group v-model="savedParams" @change="handleCheckedParamsChange" class="checkbox-list">
               <el-checkbox v-for="param in paramOptions" :key="param.value" :label="param.value">
@@ -111,6 +126,7 @@ import { LineChart, ScatterChart } from 'echarts/charts'
 import { GridComponent, PolarComponent, TitleComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import axios from 'axios'
+import { useRouter } from 'vue-router'
 import { useSimulationStore } from '../store/simulation'
 
 echarts.use([
@@ -124,6 +140,22 @@ echarts.use([
 ])
 
 const simStore = useSimulationStore()
+const router = useRouter()
+
+const normalizeMessage = (value, fallback = '请求失败，请稍后重试。') => {
+  if (typeof value === 'string' && value.trim()) return value
+  if (Array.isArray(value) && value.length > 0) {
+    const first = value[0]
+    const msg = first?.msg || first?.message
+    if (typeof msg === 'string' && msg.trim()) return msg
+    return fallback
+  }
+  if (value && typeof value === 'object') {
+    const msg = value?.msg || value?.message || value?.detail
+    if (typeof msg === 'string' && msg.trim()) return msg
+  }
+  return fallback
+}
 
 // DOM Refs
 const chartPL = ref(null)
@@ -205,7 +237,7 @@ const handleRunSimulation = async () => {
     // 🌟 可以在此把保存参数的勾选传给后端：
     // payload.exportOptions = savedParams.value
 
-    const response = await axios.post('http://127.0.0.1:8000/api/run-simulation', payload)
+    const response = await axios.post('/api/run-simulation', payload)
     const data = response.data
 
     if (data.status === 'success') {
@@ -214,16 +246,70 @@ const handleRunSimulation = async () => {
       nextTick(() => renderAllCharts(data))
     } else {
       simStore.isLoading = false
-      ElMessage.error(data.message)
+      ElMessage.error(normalizeMessage(data?.message, '计算失败，请稍后重试。'))
     }
   } catch (error) {
     simStore.isLoading = false
-    ElMessage.error('计算服务未响应，请检查后端状态。')
+    const status = error?.response?.status
+    const data = error?.response?.data
+    const detail = data?.detail
+    const backendMsg = data?.message
+
+    if (typeof backendMsg === 'string' && backendMsg.trim()) {
+      ElMessage.error(backendMsg)
+      return
+    }
+    if (typeof detail === 'string' && detail.trim()) {
+      ElMessage.error(detail)
+      return
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const msg = detail[0]?.msg || detail[0]?.message
+      ElMessage.error(typeof msg === 'string' ? `请求参数不合法：${msg}` : '请求参数不合法，请检查输入。')
+      return
+    }
+    if (detail && typeof detail === 'object') {
+      const msg = detail?.msg || detail?.message
+      if (typeof msg === 'string' && msg.trim()) {
+        ElMessage.error(msg)
+        return
+      }
+    }
+
+    if (error?.response?.status === 503) {
+      ElMessage.warning('系统正在初始化，请稍候...')
+      return
+    }
+    if (status === 422) {
+      ElMessage.error('请求参数不合法，请检查参数配置后重试。')
+      return
+    }
+    if (status === 401) {
+      ElMessage.error('登录状态已过期，请重新登录后再试。')
+      return
+    }
+    if (status === 404) {
+      ElMessage.error('未找到仿真接口，请检查 /api 代理或后端路由。')
+      return
+    }
+    if (status === 500) {
+      ElMessage.error('后端仿真服务异常，请检查后端日志。')
+      return
+    }
+    if (error?.request) {
+      ElMessage.error('无法连接后端服务，请确认后端已启动且 /api 代理配置正确。')
+      return
+    }
+    ElMessage.error('计算失败，请稍后重试。')
   }
 }
 
 const goToVisualPage = () => {
   simStore.activeTab = 'visual'
+}
+
+const goToMicroDopplerPage = () => {
+  router.push('/micro-doppler')
 }
 
 // 统一的学术风图表基础配置 (保持硬核学术风格不变)
@@ -281,14 +367,33 @@ const renderAllCharts = (data) => {
 
 <style scoped>
 .results-panel-container { 
-  display: flex; flex-direction: column; height: 100%; padding: 15px; background-color: #f0f2f5; box-sizing: border-box; 
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px;
+  gap: 12px;
+  background: linear-gradient(160deg, #f2f6fd 0%, #f7faff 100%);
+  box-sizing: border-box; 
 }
 .results-main { display: flex; flex: 1; gap: 15px; min-height: 0; }
+.panel-header {
+  border-radius: 12px;
+  border: 1px solid #dde5f4;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 12px 16px;
+}
+.panel-title { font-size: 16px; font-weight: 700; color: #1f2a3d; }
+.panel-subtitle { margin-top: 2px; font-size: 12px; color: #6e7b94; }
 
 /* 侧边栏整体样式 */
 .results-sidebar { width: 320px; display: flex; flex-direction: column; }
 .sidebar-card { 
-  border: 1px solid #dcdfe6; border-radius: 4px; display: flex; flex-direction: column; height: 100%;
+  border: 1px solid #dfe7f4;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #fff;
 }
 :deep(.el-card__body) { 
   display: flex; flex-direction: column; height: 100%; padding: 15px; box-sizing: border-box; 
@@ -297,12 +402,14 @@ const renderAllCharts = (data) => {
 /* 控制区域 */
 .control-section { flex-shrink: 0; border-bottom: 1px dashed #ebeef5; padding-bottom: 15px; margin-bottom: 15px; }
 .param-label { font-size: 13px; font-weight: bold; color: #333; margin-bottom: 8px; }
-.card-title { color: #000; font-size: 15px; font-weight: bold; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 2px solid #409EFF; }
+.card-title { color: #1f2a3d; font-size: 15px; font-weight: 700; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 2px solid #3a79ff; }
 .run-button { width: 100%; height: 38px; font-weight: bold; border-radius: 4px; }
+.mt-10 { margin-top: 10px; margin-left: 0; }
+.strong { font-weight: 700; }
 
 /* 参数保存勾选区域（带滚动条） */
 .save-params-section { flex: 1; overflow-y: auto; padding-right: 5px; }
-.sub-title { font-size: 13px; font-weight: bold; color: #fff; background-color: #409EFF; padding: 6px 10px; border-radius: 4px; margin-bottom: 10px; }
+.sub-title { font-size: 13px; font-weight: 700; color: #fff; background: linear-gradient(90deg, #3a79ff 0%, #5a92ff 100%); padding: 6px 10px; border-radius: 6px; margin-bottom: 10px; }
 .checkbox-list { display: flex; flex-direction: column; gap: 4px; margin-left: 10px; margin-top: 5px; }
 .checkbox-text { font-size: 12px; color: #606266; white-space: normal; line-height: 1.4; display: inline-block; vertical-align: middle; width: 220px;}
 :deep(.el-checkbox) { height: auto; display: flex; align-items: flex-start; margin-bottom: 6px; }
@@ -310,11 +417,27 @@ const renderAllCharts = (data) => {
 
 /* 图表与底部操作区容器 */
 .results-display-container { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.results-display { flex: 1; background-color: white; border: 1px solid #dcdfe6; border-radius: 4px; padding: 15px; overflow-y: auto; }
+.results-display {
+  flex: 1;
+  background-color: #fff;
+  border: 1px solid #dfe7f4;
+  border-radius: 12px;
+  padding: 15px;
+  overflow-y: auto;
+}
 
 /* 图表网格 */
 .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-.chart-box { width: 100%; height: 260px; border: 1px solid #e0e0e0; padding: 10px; box-sizing: border-box; background-color: #fff; }
+.chart-box {
+  width: 100%;
+  height: 260px;
+  border: 1px solid #e5ebf5;
+  border-radius: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+  background-color: #fff;
+  box-shadow: 0 1px 8px rgba(41, 77, 137, 0.06);
+}
 
 /* 底部功能按钮横条 */
 .bottom-action-bar {
@@ -329,4 +452,10 @@ const renderAllCharts = (data) => {
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background-color: #c0c4cc; border-radius: 3px; }
 ::-webkit-scrollbar-track { background-color: #f0f2f5; }
+
+@media (max-width: 1280px) {
+  .results-main { flex-direction: column; }
+  .results-sidebar { width: 100%; }
+  .chart-grid { grid-template-columns: 1fr; }
+}
 </style>

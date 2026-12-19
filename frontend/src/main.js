@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
 import { createPinia } from 'pinia'
+import axios from 'axios'
 import 'element-plus/es/components/base/style/css'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/card/style/css'
@@ -97,6 +98,19 @@ const elementComponents = [
 ]
 
 elementComponents.forEach((component) => app.use(component))
+
+axios.defaults.baseURL = import.meta.env.VITE_API_BASE_URL || ''
+
+// 为所有请求自动注入 JWT，避免每个组件重复写 Authorization 头。
+axios.interceptors.request.use((config) => {
+  const token = localStorage.getItem('access_token')
+  if (token) {
+    config.headers = config.headers || {}
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
 app.use(pinia)
 app.use(router)
 

@@ -15,6 +15,13 @@
         <template #default="scope"><span>{{ scope.$index + 1 }}</span></template>
       </el-table-column>
       <el-table-column prop="name" label="天线名称 (Name)" min-width="120" />
+      <el-table-column label="角色" width="90" align="center">
+        <template #default="scope">
+          <el-tag size="small" :type="(scope.row.role || 'Tx') === 'Tx' ? 'danger' : 'info'">
+            {{ scope.row.role || 'Tx' }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="阵列类型" width="120" align="center">
         <template #default="scope">
           <el-tag size="small" :type="scope.row.type === 'ULA' ? 'success' : 'warning'">{{ scope.row.type }}</el-tag>
@@ -45,6 +52,16 @@
         <div class="left-form-panel">
           <el-form :model="currentAntenna" label-position="top" size="default">
             
+            <div class="form-group-box">
+              <div class="group-title">链路角色</div>
+              <el-form-item label="Role" style="margin-bottom: 0;">
+                <el-radio-group v-model="currentAntenna.role">
+                  <el-radio label="Tx">发射端 (Tx)</el-radio>
+                  <el-radio label="Rx">接收端 (Rx)</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </div>
+
             <div class="form-group-box">
               <div class="group-title">阵列类型</div>
               <el-radio-group v-model="currentAntenna.type" @change="handleTypeChange">
@@ -180,7 +197,7 @@ const editIndex = ref(-1)
 
 // 当前正在编辑的数据结构
 const currentAntenna = ref({
-  name: '', type: 'ULA', 
+  name: '', role: 'Tx', type: 'ULA', 
   elements_row: 1, elements_col: 2,
   spacing_row: 0.5, spacing_col: 0.5, 
   polarization: 'ideal', pattern_file: '',
@@ -197,10 +214,13 @@ const deleteSelected = () => {
 
 const openAddDialog = () => {
   isEditing.value = false
+  const hasTx = antennaList.value.some(item => (item.role || 'Tx') === 'Tx')
+  const suggestedRole = hasTx ? 'Rx' : 'Tx'
   currentAntenna.value = {
     name: `Antenna_${antennaList.value.length + 1}`,
+    role: suggestedRole,
     type: 'ULA', elements_row: 1, elements_col: 2,
-    spacing_row: 0.5, spacing_col: 0.5, polarization: 'ideal',
+    spacing_row: 0.5, spacing_col: 0.5, polarization: 'vertical',
     pattern_file: '', rot_x: 0, rot_y: 0, rot_z: 0
   }
   dialogVisible.value = true
@@ -209,7 +229,20 @@ const openAddDialog = () => {
 const openEditDialog = (row, index) => {
   isEditing.value = true
   editIndex.value = index
-  currentAntenna.value = JSON.parse(JSON.stringify(row))
+  currentAntenna.value = {
+    role: 'Tx',
+    type: 'ULA',
+    elements_row: 1,
+    elements_col: 2,
+    spacing_row: 0.5,
+    spacing_col: 0.5,
+    polarization: 'vertical',
+    pattern_file: '',
+    rot_x: 0,
+    rot_y: 0,
+    rot_z: 0,
+    ...JSON.parse(JSON.stringify(row)),
+  }
   dialogVisible.value = true
 }
 
